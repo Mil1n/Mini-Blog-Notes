@@ -1,121 +1,144 @@
-# ✨ Mini Blog / Notes
+<h1 align="center">
+  <img src="docs/cover.svg" alt="Mini Blog / Notes — личный блокнот с разметкой Markdown" width="100%">
+</h1>
 
-Современное fullstack-приложение для заметок и коротких постов: React + TypeScript frontend, Express + Prisma backend, Markdown, черновики, теги, категории и JWT-аутентификация.
+<p align="center">
+  <a href="#быстрый-старт">Быстрый старт</a> ·
+  <a href="#первая-заметка">Первая заметка</a> ·
+  <a href="#api">API</a> ·
+  <a href="#разработка">Разработка</a>
+</p>
 
-## 🚀 Что реализовано
+В **Mini Blog / Notes** можно начать писать без регистрации. Редактор показывает результат под текстом и восстанавливает недописанную заметку после перезагрузки. Войдите в аккаунт, чтобы сохранять записи на сервере, закреплять важное и собирать избранное.
 
-- Frontend на React + TypeScript с feature-структурой модулей.
-- Backend на Node.js + Express + Prisma.
-- JWT-регистрация, логин, `/me` и клиентский logout с bcrypt-хэшированием паролей.
-- CRUD API заметок с правами доступа владельца.
-- Создание, список, поиск, pin/delete/favorite/draft, rollback для optimistic actions.
-- Поддержка Markdown и live preview в редакторе.
-- Черновик с автосохранением и восстановлением из `localStorage`.
-- Prisma-схема для `User` и `Note`, seed-данные для demo-аккаунта.
-- Базовые typecheck/build/test quality gates и unit-тесты backend/frontend.
+<details>
+<summary><strong>Посмотреть редактор и список заметок</strong></summary>
 
-## 🧱 Технологический стек
+![Заметка «Маршрут на субботу» в редакторе, предпросмотр Markdown и две записи демо-пользователя](docs/editor.png)
 
-### Frontend
-- React 18
-- TypeScript
-- React Router
-- Zustand
-- Tailwind CSS
-- react-markdown
-- framer-motion
+</details>
 
-### Backend
-- Node.js + Express
-- Prisma ORM
-- SQLite по умолчанию
-- JWT auth
-- bcryptjs
-- zod validation
+## Быстрый старт
 
+Для локальной разработки подойдут **Node.js 24 и npm 11**. SQLite хранит данные в одном файле, отдельный сервер базы данных не нужен.
 
-## 📂 Структура проекта
+### 1. Установите зависимости
 
-```text
-frontend/src/app       # router и глобальные stores
-frontend/src/modules   # product modules: auth, notes, users
-frontend/src/shared    # api client и shared utils
-backend/src/modules    # Express modules, schemas, services
-backend/prisma         # Prisma schema и seed
-_tests / backend tests # Vitest unit tests
-```
-
-## ⚙️ Быстрый старт
+`npm ci` установит зависимости обоих пакетов по общему `package-lock.json`. Все команды после клонирования выполняйте из корня проекта.
 
 ```bash
-npm install
+git clone https://github.com/Mil1n/Mini-Blog-Notes.git
+cd Mini-Blog-Notes
+npm ci
 ```
 
-Создайте `backend/.env`:
+### 2. Подготовьте базу
 
-```env
-PORT=4000
+Создайте файл **`backend/.env`**. Для локального запуска достаточно двух строк.
+
+```dotenv
 DATABASE_URL="file:./dev.db"
-JWT_SECRET="change-me"
+PORT=4000
 ```
 
-Подготовьте Prisma Client и базу:
+Примените [схему Prisma](backend/prisma/schema.prisma). Команда создаст файл `backend/prisma/dev.db`, таблицы и клиент Prisma.
 
 ```bash
-npm run prisma:generate --workspace backend
-npm run prisma:migrate --workspace backend
+npm exec --workspace backend -- prisma db push
+```
+
+Демо-данные необязательны. Чтобы сразу войти и увидеть две заметки, выполните команду один раз на новой базе.
+
+```bash
 npm run seed --workspace backend
 ```
 
-Запуск backend:
+> [!WARNING]
+> Повторный запуск `seed` удаляет все заметки пользователя `demo@example.com` и создаёт заново **Welcome note** и **Draft idea**.
 
-```bash
-npm run dev --workspace backend
-```
+### 3. Запустите приложение
 
-Запуск frontend:
+Откройте два терминала в корне проекта. Корневая команда `npm run dev` только выводит подсказку.
 
-```bash
-npm run dev --workspace frontend
-```
+| Терминал | Команда | Что открыть |
+| --- | --- | --- |
+| 1 · API | `npm run dev --workspace backend` | [Проверка API](http://localhost:4000/health) → `{"status":"ok"}` |
+| 2 · Веб-приложение | `npm run dev --workspace frontend` | [Страница входа](http://localhost:5173/auth) |
 
-Demo-пользователь после seed:
+После `seed` на странице входа достаточно нажать **Login**. В форме уже указаны `demo@example.com` и `password`. Если вы пропустили `seed`, выберите **Register** и создайте свой аккаунт.
 
-```text
-email: demo@example.com
-password: password
-```
+## Первая заметка
 
-## 🔌 API
+1. Введите заголовок «Маршрут на субботу», теги `велосипед, выходные` и категорию `Поездки`.
+2. В поле **Markdown content** напишите `Встречаемся у **старого моста** в 10:00.` Под редактором появится текст с выделенным местом встречи.
+3. Нажмите **Save draft**, откройте фильтр **draft** и введите в поиске `велосипед`. Поиск работает по заголовку, тексту, категории и тегам загруженных заметок.
+4. Нажмите **Pin**, чтобы закрепить запись, или **☆**, чтобы добавить её в избранное.
 
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `GET /api/auth/me`
-- `POST /api/auth/logout`
-- `GET /api/notes`
-- `POST /api/notes`
-- `PATCH /api/notes/:id`
-- `DELETE /api/notes/:id`
+| Действие | Где останется текст |
+| --- | --- |
+| Просто закрыть вкладку | В `localStorage` этого браузера. Незавершённый текст общий для аккаунтов в одном профиле браузера. |
+| **Save draft** | В базе данных как личный черновик с меткой **Draft**. |
+| **Publish** | В личном списке без метки **Draft**. Другие пользователи запись не увидят. |
 
-Для `/api/notes` нужен заголовок:
+## API
+
+Базовый адрес — `http://localhost:4000/api`. Регистрация и вход возвращают `{ token, user }`. Для `GET /auth/me` и всех операций с заметками передавайте заголовок `Authorization: Bearer <token>`.
+
+| Метод и путь | Результат |
+| --- | --- |
+| `POST /auth/register` | Создаёт аккаунт по `email`, `username` и `password`. |
+| `POST /auth/login` | Принимает `email` и `password`. Срок действия JWT — 7 дней. |
+| `GET /auth/me` | Возвращает данные текущего пользователя. |
+| `POST /auth/logout` | Отвечает `204`. Клиент удаляет токен локально, сервер его не отзывает. |
+| `GET /notes` | Возвращает `{ items, nextCursor }`. Сначала идут закреплённые записи, внутри групп — недавно изменённые. |
+| `POST /notes` | Создаёт запись. Обязательны `title` (до 120 символов) и `content`. |
+| `PATCH /notes/:id` | Меняет переданные поля. Например, `{"draft": false}` снимает метку черновика. |
+| `DELETE /notes/:id` | Удаляет запись и возвращает `204`. |
+
+<details>
+<summary><strong>Пример запроса и фильтры списка</strong></summary>
 
 ```http
+POST /api/notes HTTP/1.1
+Host: localhost:4000
 Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "title": "Маршрут на субботу",
+  "content": "Встречаемся у **старого моста** в 10:00.",
+  "tags": ["велосипед", "выходные"],
+  "category": "Поездки",
+  "draft": true
+}
 ```
 
-## 🧪 Проверки
+Запрос `GET /api/notes?draft=true&limit=10` вернёт до десяти черновиков. Также доступны `category`, `pinned=true`, `favorite=true`, `q` и `cursor`. По умолчанию `limit` равен 50, максимум — 100. Сервер применяет текстовый поиск `q` после выборки из базы, поэтому совпадения за пределами выборки могут не попасть в ответ.
+
+</details>
+
+## Разработка
+
+| Часть проекта | Где искать |
+| --- | --- |
+| React 18 · TypeScript · Tailwind CSS | [Редактор и список заметок](frontend/src/modules/notes/NotesPage.tsx), [маршруты](frontend/src/app/router), [хранилища Zustand](frontend/src/app/store) |
+| HTTP-клиент | [Запросы к API и обработка сессии](frontend/src/shared/api/client.ts) |
+| Express · TypeScript · Zod | [Регистрация и JWT](backend/src/modules/auth), [проверка данных и операции с заметками](backend/src/modules/notes) |
+| Prisma · SQLite | [Модели User и Note](backend/prisma/schema.prisma), [демо-данные](backend/prisma/seed.ts) |
+| Vitest | [Поиск по заметкам](tests/filterNotes.test.ts), [нормализация тегов](backend/src/modules/notes/tags.test.ts) |
 
 ```bash
-npm run typecheck --workspaces
-npm run test --workspaces
-npm run build --workspaces
+npm run lint   # проверка типов TypeScript в обоих пакетах
+npm test       # запуск тестов Vitest
+npm run build  # сборка frontend/dist и backend/dist
 ```
 
-## 📈 Дальнейшие идеи
+<details>
+<summary><strong>Настройки и частые ошибки</strong></summary>
 
-1. Refresh tokens и server-side token revocation.
-2. PostgreSQL + отдельные таблицы для тегов.
-3. Full-text search через PostgreSQL `tsvector` или Meilisearch.
-4. Архив заметок вместо физического удаления.
-5. CI/CD с GitHub Actions.
-6. S3-совместимые вложения и изображения.
+- **Изменили порт API.** Укажите полный адрес с суффиксом `/api` в `frontend/.env`, например `VITE_API_URL=http://localhost:4100/api`. Перезапустите Vite.
+- **Ошибка 403 при загрузке движка Prisma.** Разрешите HTTPS-доступ к `binaries.prisma.sh` и повторите подготовку базы, не отключая проверку контрольных сумм.
+- **Клиент Prisma не инициализирован.** После установки зависимостей или изменения схемы выполните `npm run prisma:generate --workspace backend`.
+- **Настраиваете сервер вне локальной разработки.** Задайте случайный `JWT_SECRET` в окружении бэкенда. В режиме `NODE_ENV=production` он обязателен. Демо-аккаунт с известным паролем предназначен только для локальной базы.
+
+</details>
