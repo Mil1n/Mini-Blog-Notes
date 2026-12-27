@@ -46,7 +46,7 @@ export const api = {
     request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   me: () => request<{ user: AuthUser }>('/auth/me'),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
-  listNotes: () => request<NotesResponse>('/notes'),
+  listNotes: (cursor?: string) => request<NotesResponse>('/notes' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')),
   createNote: (payload: NoteInput) => request<Note>('/notes', { method: 'POST', body: JSON.stringify(payload) }),
   updateNote: (id: string, payload: Partial<NoteInput>) => request<Note>(`/notes/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteNote: (id: string) => request<void>(`/notes/${id}`, { method: 'DELETE' }),
