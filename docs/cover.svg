@@ -1,55 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title description">
-  <title id="title">Mini Blog / Notes</title>
-  <desc id="description">Личный блокнот с разметкой Markdown. На листке в клетку нарисован велосипед и маршрут на субботу.</desc>
-  <defs>
-    <linearGradient id="sky" x2="1" y2=".35">
-      <stop stop-color="#10182d"/>
-      <stop offset="1" stop-color="#1b3651"/>
-    </linearGradient>
-    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1.2" fill="#9ad7e7" opacity=".19"/>
-    </pattern>
-    <pattern id="squares" width="18" height="18" patternUnits="userSpaceOnUse">
-      <path d="M18 0H0V18" fill="none" stroke="#b6cfdf" stroke-width="1" opacity=".45"/>
-    </pattern>
-    <clipPath id="frame"><rect width="1200" height="300" rx="22"/></clipPath>
-  </defs>
-  <g clip-path="url(#frame)" font-family="Arial, Helvetica, sans-serif">
-    <rect width="1200" height="300" fill="url(#sky)"/>
-    <rect width="1200" height="300" fill="url(#dots)"/>
-    <g fill="none" stroke="#83e9d2" opacity=".16">
-      <circle cx="924" cy="153" r="190"/>
-      <circle cx="924" cy="153" r="223"/>
-      <circle cx="924" cy="153" r="256"/>
-    </g>
-    <text x="64" y="146" font-size="76" font-weight="700" letter-spacing="-3" fill="#f8fafc">Mini Blog <tspan fill="#ffbc67">/</tspan> <tspan fill="#85efdb">Notes</tspan></text>
-    <text x="68" y="202" fill="#d3e2ef" font-size="27">Личный блокнот с разметкой Markdown</text>
-
-    <!-- A small stack of paper, held together with a strip of tape. -->
-    <g transform="translate(744 46)">
-      <rect x="3" y="7" width="355" height="210" rx="12" fill="#081526" opacity=".45" transform="rotate(8 177 105)"/>
-      <rect width="355" height="210" rx="12" fill="#83e5cf" transform="rotate(8 177 105)"/>
-      <g transform="rotate(-5 177 105)">
-        <rect y="6" width="355" height="210" rx="12" fill="#12263c" opacity=".2"/>
-        <rect width="355" height="210" rx="12" fill="#fffdf3"/>
-        <rect width="355" height="210" rx="12" fill="url(#squares)"/>
-        <path d="M126-14h103l-3 6 3 6-3 6 3 7-3 7H125l3-7-3-7 3-6-3-6z" fill="#ffc470" opacity=".92" transform="rotate(8 177 2)"/>
-        <text x="26" y="43" fill="#237068" font-size="15" font-weight="700" letter-spacing="2">ПОЕЗДКИ</text>
-        <text x="25" y="79" fill="#14223a" font-size="27" font-weight="700" letter-spacing="-.5">Маршрут на субботу</text>
-        <path d="m316 22 4 9 10 1-7.5 7 2 10-8.5-5-9 5 2-10-7-7 10-1z" fill="#ffbd56" stroke="#14223a" stroke-width="2.3" stroke-linejoin="round"/>
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M20 181h130" stroke="#b4ccd2" stroke-width="3"/>
-          <g stroke="#14223a" stroke-width="4">
-            <circle cx="52" cy="158" r="21"/>
-            <circle cx="124" cy="158" r="21"/>
-            <path d="m52 158 18-31 16 31H52m34 0 25-31H70" stroke="#14867c"/>
-            <path d="m124 158-19-46h15m-50 15-6-12m-7 0h16m9 43h8"/>
-          </g>
-          <path d="M159 157c53 17 74-43 43-42-35 2 3 74 61 46 14-7 26-15 41-15" stroke="#20887e" stroke-width="3.5" stroke-dasharray="6 9"/>
-          <path d="M305 146c-4-6-20-20-20-32a20 20 0 0 1 40 0c0 12-16 26-20 32z" fill="#ff896c" stroke="#14223a" stroke-width="3.5"/>
-          <circle cx="305" cy="114" r="7" fill="#fffdf3" stroke="#14223a" stroke-width="3"/>
-        </g>
-      </g>
-    </g>
-  </g>
-</svg>
+<title id="title">MIL1N Knowledge Hub</title><desc id="description">Личная база знаний с Markdown, папками и графом связей</desc>
+<defs><linearGradient id="bg" x2="1" y2=".6"><stop stop-color="#161b37"/><stop offset="1" stop-color="#334c87"/></linearGradient><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#a5b4fc" opacity=".16"/></pattern><clipPath id="frame"><rect width="1200" height="300" rx="22"/></clipPath></defs>
+<g clip-path="url(#frame)" font-family="Arial, Helvetica, sans-serif"><rect width="1200" height="300" fill="url(#bg)"/><rect width="1200" height="300" fill="url(#grid)"/>
+<rect x="62" y="46" width="48" height="48" rx="13" fill="#a5b4fc"/><text x="86" y="79" font-weight="800" text-anchor="middle" fill="#1d2548" font-size="29">K</text>
+<text x="125" y="76" font-size="23" letter-spacing="3" font-weight="700" fill="#b9c9ff">MIL1N</text>
+<text x="60" y="164" font-size="62" font-weight="720" letter-spacing="-2.5" fill="#fff">Knowledge <tspan fill="#b9c9ff">Hub</tspan></text>
+<text x="64" y="216" font-size="24" fill="#dde4ff">Markdown · проекты · связи · личные заметки</text>
+<g stroke="#b6c4ff" stroke-width="2.5" stroke-opacity=".65"><path d="M922 142L824 83M922 142L1060 72M922 142L1057 218M922 142L829 226M824 83L1060 72M829 226L1057 218"/></g>
+<g fill="#e1e7ff" stroke="#6677d5" stroke-width="4"><circle cx="824" cy="83" r="23"/><circle cx="1060" cy="72" r="18"/><circle cx="1057" cy="218" r="23"/><circle cx="829" cy="226" r="17"/></g><circle cx="922" cy="142" r="43" fill="#a5b4fc" stroke="#ffce73" stroke-width="5"/><text x="922" y="153" text-anchor="middle" font-weight="700" font-size="28" fill="#1d2548">K</text>
+<g font-size="12" font-weight="700" fill="#e1e7ff"><text x="824" y="53" text-anchor="middle">NOTES</text><text x="1060" y="44" text-anchor="middle">PROJECT</text><text x="1057" y="256" text-anchor="middle">IDEA</text><text x="829" y="262" text-anchor="middle">STUDY</text></g></g></svg>

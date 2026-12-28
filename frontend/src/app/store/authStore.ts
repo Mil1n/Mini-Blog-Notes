@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useNotesStore } from './notesStore';
 import type { AuthUser } from '../../shared/api/client';
 
 const USER_KEY = 'mini-blog-user';
@@ -8,20 +9,10 @@ type AuthState = {
   setUser: (user: AuthUser | null) => void;
 };
 
-const readUser = () => {
-  const value = localStorage.getItem(USER_KEY);
-  if (!value) return null;
-  try {
-    return JSON.parse(value) as AuthUser;
-  } catch {
-    localStorage.removeItem(USER_KEY);
-    return null;
-  }
-};
-
 export const useAuthStore = create<AuthState>((set) => ({
-  user: readUser(),
+  user: null, // Cached local identity is not trusted until GET /auth/me succeeds.
   setUser: (user) => {
+    if (useAuthStore.getState().user?.id !== user?.id) useNotesStore.getState().setNotes([]);
     if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
     else localStorage.removeItem(USER_KEY);
     set({ user });

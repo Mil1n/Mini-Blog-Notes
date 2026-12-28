@@ -14,6 +14,7 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
 
   try {
     const payload = jwt.verify(token, getJwtSecret()) as TokenPayload;
+    if (!payload || typeof payload.sub!=='string' || !payload.sub || typeof payload.email!=='string' || typeof payload.username!=='string') return res.status(401).json({message:'Invalid token'});
     (req as AuthenticatedRequest).user = { id: payload.sub, email: payload.email, username: payload.username };
     return next();
   } catch {

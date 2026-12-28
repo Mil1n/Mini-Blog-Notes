@@ -1,248 +1,297 @@
-import { wikiRelations, wikiTitles } from '../../shared/utils/wiki';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
-import { motion } from 'framer-motion';
 import { useAuthStore } from '../../app/store/authStore';
 import { useNotesStore, type Note } from '../../app/store/notesStore';
-import { api, authToken } from '../../shared/api/client';
-import { filterNotes } from '../../shared/utils/filterNotes';
+import { api, request, type NotesQuery } from '../../shared/api/client';
+import { wikiRelations } from '../../shared/utils/wiki';
+import { FolderPanel, type FolderDto } from '../knowledge/FolderPanel';
+import { KnowledgeGraph } from '../knowledge/KnowledgeGraph';
+import { HistoryPanel } from '../knowledge/HistoryPanel';
+import { TrashPanel } from '../knowledge/TrashPanel';
+import { TransferPanel } from '../knowledge/TransferPanel';
+import { TemplatesPanel } from '../knowledge/TemplatesPanel';
+import { emptyDraft, readDraft, writeDraft, clearDraft, type DraftForm } from '../knowledge/draftStorage';
 
-type DraftForm = { title: string; content: string; tags: string; category: string };
-const emptyDraft: DraftForm = { title: '', content: '', tags: '', category: 'general' };
-const draftKey = 'draft-note';
+type Tab='notes'|'graph'|'trash'|'transfer';
+type Filter='all'|'pinned'|'favorite'|'draft';
+const message=(err:unknown)=>err instanceof Error?err.message:'Operation failed';
+const fresh=():DraftForm=>({...emptyDraft});
+const formFrom=(note:Note):DraftForm=>({title:note.title,content:note.content,tags:note.tags.join(', '),category:note.category,folderId:note.folderId??null});
+const hasText=(draft:DraftForm)=>!!(draft.title.trim()||draft.content.trim()||draft.tags.trim());
+const tabNames:Record<Tab,string>={notes:'Notes',graph:'Knowledge graph',trash:'Trash',transfer:'Import / export'};
+const tagList=(value:string)=>[...new Set(value.split(',').map(tag=>tag.trim().toLowerCase()).filter(Boolean))];
 
-const readDraft = () => {
-  const saved = localStorage.getItem(draftKey);
-  if (!saved) return emptyDraft;
-  try {
-    return { ...emptyDraft, ...JSON.parse(saved) } as DraftForm;
-  } catch {
-    localStorage.removeItem(draftKey);
-    return emptyDraft;
-  }
-};
+const Markdown=({content}:{content:string})=><div className="kh-markdown prose prose-slate max-w-none dark:prose-invert"><ReactMarkdown components={{
+  img:({alt,src})=><span className="kh-image-placeholder">{alt||'Image'}{src&&/^https?:\/\//i.test(src)?<> · <a href={src} target="_blank" rel="noreferrer noopener">Open image</a></>:null}</span>,
+  a:({children,href})=><a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
+}}>{content}</ReactMarkdown></div>;
 
-export const NotesPage = () => {
-  const { user } = useAuthStore();
-  const { notes, query, status, error, setQuery, setNotes, setStatus, upsertNote, removeNote } = useNotesStore();
-  const [draft, setDraft] = useState<DraftForm>(readDraft);
-  const [showOnly, setShowOnly] = useState<'all' | 'pinned' | 'favorite' | 'draft'>('all');
-  const [formError, setFormError] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [wikiOpen, setWikiOpen] = useState(false);
-  const [linkTarget,setLinkTarget] = useState('');
-  const [busyNoteId, setBusyNoteId] = useState<string | null>(null);
+export const NotesPage=()=>{
+  const user=useAuthStore(state=>state.user);
+  const owner=user?.id??null; // RootLayout only renders this view with verified identity or guest.
+  const shareNotes=useNotesStore(state=>state.setNotes);
+  const [tab,setTab]=useState<Tab>('notes');
+  const [notes,setNotes]=useState<Note[]>([]);
+  const [folders,setFolders]=useState<FolderDto[]>([]);
+  const [folder,setFolder]=useState<string|null>(null);
+  const [draft,setDraft]=useState<DraftForm>(()=>readDraft(owner));
+  const [editing,setEditing]=useState<Note|null>(null);
+  const [queryInput,setQueryInput]=useState('');
+  const [query,setQuery]=useState('');
+  const [filter,setFilter]=useState<Filter>('all');
+  const [revision,setRevision]=useState(0);
+  const [cursor,setCursor]=useState<string|null>(null);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState('');
+  const [formError,setFormError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [busy,setBusy]=useState<string|null>(null);
+  const [localOk,setLocalOk]=useState(true);
+  const [historyId,setHistoryId]=useState<string|null>(null);
+  const [focused,setFocused]=useState<Note|null>(null);
+  const [templateOpen,setTemplateOpen]=useState(false);
+  const [folderOpen,setFolderOpen]=useState(false);
+  const [linkQuery,setLinkQuery]=useState('');
+  const [linkOptions,setLinkOptions]=useState<Note[]>([]);
+  const [linkTarget,setLinkTarget]=useState('');
+  const [linkError,setLinkError]=useState('');
+  const generation=useRef(0);
+  const openGeneration=useRef(0);
+  const options=useMemo<NotesQuery>(()=>({q:query,folderId:folder||undefined,pinned:filter==='pinned',favorite:filter==='favorite',draft:filter==='draft',limit:50}),[query,folder,filter]);
 
-  // Editing existing notes is intentionally in-memory, so a reload cannot turn
-  // an unfinished change into a new duplicate note. New drafts still autosave.
-  useEffect(() => {
-    if (!editingId) localStorage.setItem(draftKey, JSON.stringify(draft));
-  }, [draft, editingId]);
-
-  useEffect(() => {
-    if (!authToken.get()) {
-      setNotes([]);
-      setNextCursor(null);
-      if (editingId) setDraft(readDraft());
-      setEditingId(null);
-      return;
-    }
-    setStatus('loading');
-    let cancelled = false;
-    api.listNotes().then((data) => {
-      if (cancelled) return;
-      setNotes(data.items);
-      setNextCursor(data.nextCursor);
-      setStatus('idle');
-    }).catch((loadError) => { if (!cancelled) setStatus('error', loadError instanceof Error ? loadError.message : 'Failed to load notes'); });
-    return () => { cancelled = true; };
-  }, [setNotes, setStatus, user]);
-
-  const filtered = useMemo(() => {
-    const byQuery = filterNotes(notes, query);
-    return byQuery.filter((note) => {
-      if (showOnly === 'pinned') return note.pinned;
-      if (showOnly === 'favorite') return note.favorite;
-      if (showOnly === 'draft') return note.draft;
-      return true;
+  useEffect(()=>{
+    if(!editing)setLocalOk(writeDraft(owner,draft));
+  },[draft,editing,owner]);
+  useEffect(()=>{
+    const timer=setTimeout(()=>setQuery(queryInput.trim()),250);
+    return()=>clearTimeout(timer);
+  },[queryInput]);
+  useEffect(()=>{
+    const id=++generation.current;
+    setNotes([]);setCursor(null);setError('');shareNotes([]);
+    if(!owner){setLoading(false);return;}
+    setLoading(true);
+    api.listNotes(options).then(result=>{
+      if(id!==generation.current)return;
+      setNotes(result.items);shareNotes(result.items);setCursor(result.nextCursor);setLoading(false);
+    }).catch(err=>{
+      if(id!==generation.current)return;
+      setError(message(err));setLoading(false);
     });
-  }, [notes, query, showOnly]);
+    return()=>{generation.current++;};
+  },[owner,options,revision,shareNotes]);
+  useEffect(()=>{
+    if(!owner){setFolders([]);return;}
+    let current=true;
+    request<FolderDto[]>('/folders').then(result=>{
+      if(!current)return;setFolders(result);
+      // A folder deleted elsewhere is no longer a valid filter.
+      setFolder(old=>old&&old!=='unfiled'&&!result.some(f=>f.id===old)?null:old);
+    }).catch(err=>{if(current)setError(message(err));});
+    return()=>{current=false;};
+  },[owner,revision]);
+  useEffect(()=>{
+    if(!owner){setLinkOptions([]);return;}
+    const currentQuery=linkQuery.trim();
+    let current=true;
+    const timer=setTimeout(()=>{
+      api.listNotes({q:currentQuery,limit:30}).then(result=>{
+        if(current){setLinkOptions(result.items.filter(note=>note.id!==editing?.id));setLinkError('');}
+      }).catch(err=>{if(current)setLinkError(message(err));});
+    },250);
+    return()=>{current=false;clearTimeout(timer);};
+  },[linkQuery,editing?.id,owner,revision]);
+  const reload=()=>setRevision(v=>v+1);
+  const updatedFolder=()=>{reload();};
+  const notify=(text:string)=>{setNotice(text);setFormError('');};
+  const folderName=(id:string|null|undefined)=>folders.find(f=>f.id===id)?.name||'Unfiled';
+  const resetFocus=()=>{openGeneration.current++;setFocused(null);};
+  const filterFolder=(id:string|null)=>{setFolder(id);setTab('notes');resetFocus();if(!editing)setDraft(old=>hasText(old)?old:{...old,folderId:id&&id!=='unfiled'?id:null});};
 
-  const submit = async (asDraft = false) => {
-    if (!authToken.get()) {
-      setFormError('Please log in before publishing or saving notes.');
-      return;
-    }
-    if (saving) return;
-    const title = draft.title.trim();
-    const content = draft.content.trim();
-    if (!title || !content) {
-      setFormError('Title and content are required.');
-      return;
-    }
+  const loadMore=async()=>{
+    if(!cursor||loading||!owner)return;
+    const id=generation.current;setLoading(true);setError('');
+    try{
+      const data=await api.listNotes({...options,cursor});
+      if(id!==generation.current)return;
+      const ids=new Set(notes.map(n=>n.id));const next=[...notes,...data.items.filter(n=>!ids.has(n.id))];setNotes(next);shareNotes(next);
+      setCursor(data.nextCursor);
+    }catch(err){if(id===generation.current)setError(message(err));}
+    finally{if(id===generation.current)setLoading(false);}
+  };
+  const submit=async(asDraft:boolean)=>{
+    if(!owner){setFormError('Please log in to save or publish a private note.');return;}
+    if(saving)return;
+    const title=draft.title.trim(),content=draft.content.trim();
+    if(!title||!content){setFormError('Title and content are required.');return;}
+    const tags=tagList(draft.tags);
+    if(tags.length>100||tags.some(tag=>tag.length>120)||draft.category.length>120||content.length>100000){setFormError('Check note limits: 100,000 content characters, 120 category characters, and at most 100 tags of 120 characters.');return;}
+    if(draft.folderId&&!folders.some(f=>f.id===draft.folderId)){setFormError('The selected folder is no longer available. Choose another folder or Unfiled.');return;}
+    setSaving(true);setFormError('');setNotice('');
+    const payload={title,content,tags,category:draft.category.trim()||'general',folderId:draft.folderId??null,draft:asDraft,pinned:editing?.pinned??false,favorite:editing?.favorite??false};
+    try{
+      const note=editing?await api.updateNote(editing.id,{...payload,expectedUpdatedAt:editing.updatedAt}):await api.createNote(payload);
+      if(focused?.id===note.id)setFocused(note);
+      if(editing){setDraft(readDraft(owner));}else{clearDraft(owner);setDraft(fresh());}
+      setEditing(null);
+      notify(asDraft?'Draft saved to your private library.':'Note saved to your private library.');
+      reload();
+    }catch(err){setFormError(message(err));}
+    finally{setSaving(false);}
+  };
+  const beginEdit=(note:Note)=>{
+    if(hasText(draft)&&editing?.id!==note.id&&!confirm('Open this note in the editor? Unsaved edits to another saved note will be discarded; your new-note draft is kept separately.'))return;
+    if(editing?.id===note.id)return;
+    setEditing(note);setDraft(formFrom(note));setFormError('');setTab('notes');setTemplateOpen(false);
+    requestAnimationFrame(()=>document.getElementById('note-editor')?.scrollIntoView({block:'start',behavior:'smooth'}));
+  };
+  const discard=()=>{
+    if(hasText(draft)&&!confirm(editing?'Discard unsaved changes to this note?':'Clear this local draft?'))return;
+    if(editing){setDraft(readDraft(owner));setEditing(null);}else{clearDraft(owner);setDraft(fresh());}
     setFormError('');
-    const payload = {
-      title,
-      content,
-      tags: [...new Set(draft.tags.split(',').map((tag: string) => tag.trim().toLowerCase()).filter(Boolean))],
-      category: draft.category.trim() || 'general',
-      pinned: false,
-      favorite: false,
-      draft: asDraft,
-    };
-    setSaving(true);
-    const existing = notes.find(n => n.id === editingId);
-    try {
-      if (editingId) {
-        if (!existing) throw new Error("The note is no longer available.");
-        upsertNote(await api.updateNote(editingId, { ...payload, pinned: existing.pinned, favorite: existing.favorite }));
-      } else {
-        upsertNote(await api.createNote(payload));
-      }
-      setEditingId(null);
-      setDraft(emptyDraft);
-      localStorage.removeItem(draftKey);
-    } catch (saveError) {
-      setFormError(saveError instanceof Error ? saveError.message : 'Failed to save note');
-    } finally { setSaving(false); }
   };
-
-  const patchNote = async (id: string, patch: Parameters<typeof api.updateNote>[1]) => {
-    const current = notes.find((note) => note.id === id);
-    if (!current) return;
-    setBusyNoteId(id);
-    upsertNote({ ...current, ...patch });
-    try {
-      upsertNote(await api.updateNote(id, patch));
-    } catch (patchError) {
-      upsertNote(current);
-      setFormError(patchError instanceof Error ? patchError.message : 'Failed to update note');
-    } finally {
-      setBusyNoteId(null);
-    }
+  const chooseTemplate=(template:DraftForm)=>{
+    if(hasText(draft)&&!confirm('Replace the current editor contents with this template?'))return;
+    setEditing(null);setDraft({...template,folderId:folder&&folder!=='unfiled'?folder:null});setTemplateOpen(false);setFormError('');
   };
-
-  const deleteNote = async (id: string) => {
-    const current = notes.find((note) => note.id === id);
-    if (!current || !confirm('Delete this note?')) return;
-    setBusyNoteId(id);
-    removeNote(id);
-    try {
-      await api.deleteNote(id);
-    } catch (deleteError) {
-      upsertNote(current);
-      setFormError(deleteError instanceof Error ? deleteError.message : 'Failed to delete note');
-    } finally {
-      setBusyNoteId(null);
-    }
+  const patch=async(note:Note,data:{pinned?:boolean;favorite?:boolean})=>{
+    if(busy||saving)return;
+    setBusy(note.id);setError('');
+    try{
+      const result=await api.updateNote(note.id,{...data,expectedUpdatedAt:note.updatedAt});
+      if(focused?.id===note.id)setFocused(result);
+      if(editing?.id===note.id)setEditing(result);
+      reload();
+    }catch(err){setError(message(err));}
+    finally{setBusy(null);}
   };
-
-  const beginEdit = (note: Note) => {
-    if (draft.content.trim() && !confirm('Replace the current unsaved editor text?')) return;
-    setEditingId(note.id);
-    setDraft({ title: note.title, content: note.content, tags: note.tags.join(', '), category: note.category });
-    setFormError('');
-    document.getElementById('note-editor')?.scrollIntoView({ behavior: 'smooth' });
+  const moveToTrash=async(note:Note)=>{
+    if(saving||busy||!confirm(editing?.id===note.id?'Move this note to Trash and discard unsaved edits? The saved note can be restored.':'Move this note to Trash? You can restore it later.'))return;
+    setBusy(note.id);setError('');
+    try{
+      await api.deleteNote(note.id);
+      if(editing?.id===note.id){setEditing(null);setDraft(readDraft(owner));}
+      if(focused?.id===note.id)resetFocus();
+      if(historyId===note.id)setHistoryId(null);
+      notify('Moved to Trash.');reload();
+    }catch(err){setError(message(err));}finally{setBusy(null);}
   };
-
-  const downloadMarkdown = (note: Note) => {
-    const url = URL.createObjectURL(new Blob(['# ' + note.title + '\n\n' + note.content], { type: 'text/markdown;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = (note.title.replace(/[^\p{L}\p{N} _-]/gu, '_').slice(0, 100) || 'note') + '.md';
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const downloadMarkdown=(note:Note)=>{
+    const url=URL.createObjectURL(new Blob(['# '+note.title+'\n\n'+note.content],{type:'text/markdown;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download=(note.title.replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,100)||'note')+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
-
-  const loadMore = async () => {
-    if (!nextCursor || status === 'loading') return;
-    setStatus('loading');
-    try {
-      const session = authToken.get();
-      const result = await api.listNotes(nextCursor);
-      if (session !== authToken.get()) return;
-      const existing = useNotesStore.getState().notes;
-      const ids = new Set(existing.map(note => note.id));
-      setNotes([...existing, ...result.items.filter(note => !ids.has(note.id))]);
-      setNextCursor(result.nextCursor);
-      setStatus('idle');
-    } catch (e) { setStatus('error', e instanceof Error ? e.message : 'Failed to load notes'); }
+  const openNote=async(id:string)=>{
+    const seq=++openGeneration.current;
+    setError('');
+    try{
+      const note=await api.getNote(id);if(seq!==openGeneration.current)return;
+      setFocused(note);setTab('notes');
+      requestAnimationFrame(()=>document.getElementById('focused-note')?.scrollIntoView({behavior:'smooth',block:'start'}));
+    }catch(err){if(seq===openGeneration.current)setError(message(err));}
   };
-
-  const openWikiNote = (id: string) => {
-    setQuery('');
-    setShowOnly('all');
-    requestAnimationFrame(() => document.getElementById('note-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  const appendWikiLink=()=>{
+    const target=linkOptions.find(n=>n.id===linkTarget);
+    if(!target)return;
+    const label=target.title.replace(/[\[\]\r\n|]/g,' ').slice(0,120).trim()||'Note';
+    const value='[['+target.id+'|'+label+']]';
+    if(draft.content.length+value.length+1>100000){setFormError('Note content is too long.');return;}
+    setDraft(old=>({...old,content:old.content+(old.content?'\n':'')+value}));setLinkTarget('');
   };
-  const appendWikiLink = () => {
-    const target = notes.find(n => n.id === linkTarget);
-    if (!target || /[\[\]\r\n]/.test(target.title)) return;
-    setDraft(old => ({ ...old, content: old.content + (old.content ? '\n' : '') + '[[' + target.title + ']]' }));
+  const afterRestore=(note:Note)=>{
+    setHistoryId(null);if(focused?.id===note.id)setFocused(note);
+    notify(editing?.id===note.id?'Note restored. Your unsaved editor text is preserved; reopen the note before saving.':'Note restored.');reload();
   };
-  const wikiCard = (note: Note) => {
-    const relation = wikiRelations(note, notes);
-    if (!relation.links.length && !relation.backlinks.length) return null;
-    return <details className="mt-3 rounded border p-2 text-sm"><summary className="cursor-pointer">Wiki links · {relation.links.length} outgoing · {relation.backlinks.length} backlinks</summary>
-      {relation.links.map(({label,targets}) => <div key={label} className="mt-2">↗ {label}: {targets.length ? targets.map(target => <button className="ml-2 underline" key={target.id} onClick={() => openWikiNote(target.id)}>{target.title} ({target.category})</button>) : <span className="text-slate-500">Not in loaded notes</span>}</div>)}
-      {relation.backlinks.map(target => <div key={target.id} className="mt-2">↙ <button className="underline" onClick={() => openWikiNote(target.id)}>{target.title}</button></div>)}
-    </details>;
-  };
-
-  const isPublishDisabled = saving || !draft.title.trim() || !draft.content.trim();
-
-  return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Mini Blog / Notes</h1>
-          <p className="text-sm text-slate-500">Markdown notes with drafts, tags, categories and API sync.</p>
-        </div>
-        {!user && <Link className="rounded border px-3 py-2" to="/auth">Log in to sync notes</Link>}
+  const renderCard=(note:Note,full=false)=>{
+    const related=wikiRelations(note,[...notes,...(focused&&!notes.some(n=>n.id===focused.id)?[focused]:[])]);
+    return <article id={full?'focused-note':'note-'+note.id} className="kh-note kh-panel p-4" key={note.id}>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0 flex-1"><div className="flex flex-wrap gap-2 text-xs">
+          <span className="kh-chip">{folderName(note.folderId)}</span><span className="kh-chip">{note.category}</span>
+          {note.draft&&<span className="kh-chip kh-amber">Draft</span>}{note.pinned&&<span className="kh-chip">Pinned</span>}
+        </div><h2 className="mt-2 text-xl font-bold break-words">{note.title}</h2><p className="mt-1 text-xs text-slate-500 break-words">{note.tags.join(', ')||'No tags'}{note.updatedAt?' · '+new Date(note.updatedAt).toLocaleDateString():''}</p></div>
+        {full&&<button className="kh-small" onClick={resetFocus}>Close note</button>}
       </div>
-      <div className="rounded border p-3"><button className="font-semibold" aria-expanded={wikiOpen} onClick={() => setWikiOpen(!wikiOpen)}>Personal wiki · {notes.length} loaded notes</button>
-        {wikiOpen && <div className="mt-2 space-y-2"><p className="text-sm text-slate-500">Use [[Note title]] in Markdown to link notes. Backlinks are calculated from loaded notes, never sent to other users. Load more to include older notes.</p>
-        <div className="flex flex-wrap gap-2">{notes.map(n => <button key={n.id} className="rounded border px-2 py-1 text-sm" onClick={() => openWikiNote(n.id)}>{n.title} · {wikiTitles(n.content).length} ↗</button>)}</div></div>}
+      <Markdown content={full||note.content.length<=1600?note.content:note.content.slice(0,1600)+'…'}/>
+      {!full&&note.content.length>1600&&<button className="kh-small" onClick={()=>openNote(note.id)}>Read full note</button>}
+      <div className="kh-note-actions flex flex-wrap gap-2">
+        <button className="kh-small" disabled={saving} onClick={()=>beginEdit(note)}>Edit</button>
+        <button className="kh-small" onClick={()=>{setHistoryId(note.id);}}>History</button>
+        <button className="kh-small" onClick={()=>downloadMarkdown(note)}>Export .md</button>
+        <button className="kh-small" disabled={busy===note.id||saving} aria-pressed={note.pinned} onClick={()=>patch(note,{pinned:!note.pinned})}>{note.pinned?'Unpin':'Pin'}</button>
+        <button className="kh-small" disabled={busy===note.id||saving} aria-pressed={note.favorite} onClick={()=>patch(note,{favorite:!note.favorite})}>{note.favorite?'★ Favorite':'☆ Favorite'}</button>
+        <button className="kh-small kh-danger" disabled={busy===note.id||saving} onClick={()=>moveToTrash(note)}>Move to Trash</button>
       </div>
-      <input className="w-full rounded border p-2" placeholder="Search by title, tag, category or content" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <div className="flex flex-wrap gap-2">
-        {(['all', 'pinned', 'favorite', 'draft'] as const).map((tab) => <button key={tab} className={`rounded-full border px-3 py-1 ${showOnly === tab ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''}`} type="button" onClick={() => setShowOnly(tab)}>{tab}</button>)}
+      {(related.links.length>0||related.backlinks.length>0)&&<details className="mt-3 kh-relations"><summary className="cursor-pointer">Wiki links · {related.links.length} outgoing · {related.backlinks.length} loaded backlinks</summary>
+        {related.links.map((link,index)=><div key={index} className="mt-2 break-words">↗ {link.label}: {link.id?<button className="underline" onClick={()=>openNote(link.id!)}>Open linked note</button>:link.targets.length?link.targets.map(n=><button className="ml-2 underline" key={n.id} onClick={()=>openNote(n.id)}>{n.title}</button>):<span className="text-slate-500">See full graph</span>}</div>)}
+        {related.backlinks.map(n=><div key={n.id} className="mt-2">↙ <button className="underline" onClick={()=>openNote(n.id)}>{n.title}</button></div>)}
+        <button className="mt-2 underline" onClick={()=>setTab('graph')}>Open full knowledge graph</button>
+      </details>}
+    </article>;
+  };
+  return <section className="kh-workspace space-y-4">
+    <div className="kh-hero">
+      <div><p className="kh-eyebrow">PERSONAL KNOWLEDGE WORKSPACE</p><h1>Knowledge Hub</h1><p>Capture ideas. Connect knowledge. Find anything.</p></div>
+      <div className="kh-hero-status"><span aria-hidden="true">●</span>{owner?'Private account · server sync':'Guest · local draft only'}</div>
+    </div>
+    <nav className="kh-tabs" aria-label="Workspace sections">
+      {(Object.keys(tabNames) as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);setHistoryId(null);}} disabled={!owner&&t!=='notes'}>{tabNames[t]}</button>)}
+    </nav>
+    {!owner&&<div className="kh-panel p-3 flex flex-wrap items-center justify-between gap-3"><p>Write without signing in. Your guest draft is separate from all account drafts.</p><Link className="kh-primary" to="/auth">Log in or register</Link></div>}
+    {error&&<div className="kh-error" role="alert">{error} <button className="underline" onClick={reload}>Refresh</button></div>}
+    {notice&&<p className="kh-notice" role="status">{notice}</p>}
+    {tab==='graph'&&owner&&<KnowledgeGraph revision={revision} onOpen={openNote}/>}
+    {tab==='trash'&&owner&&<TrashPanel onRestored={afterRestore}/>}
+    {tab==='transfer'&&owner&&<TransferPanel onImported={()=>{notify('Import completed. Your previous notes are unchanged.');reload();}}/>}
+    {tab==='notes'&&<div className="kh-grid">
+      {owner&&<aside className="kh-panel kh-sidebar p-3">
+        <div className="flex items-center justify-between gap-2"><h2 className="font-bold">Library</h2><button className="kh-small kh-sidebar-toggle" aria-expanded={folderOpen} onClick={()=>setFolderOpen(x=>!x)}>{folderOpen?'Hide folders':'Show folders'}</button></div>
+        <div className={folderOpen?'kh-folders kh-folders-open':'kh-folders'}><FolderPanel folders={folders} selectedId={folder} onSelect={filterFolder} onRefresh={updatedFolder}/></div>
+      </aside>}
+      <div className="kh-main min-w-0 space-y-4">
+        {focused&&renderCard(focused,true)}
+        {historyId&&<HistoryPanel noteId={historyId} onClose={()=>setHistoryId(null)} onRestored={afterRestore}/>}
+        <section className="kh-panel kh-editor p-4" id="note-editor">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="kh-eyebrow text-slate-500">{editing?'EDIT SAVED NOTE':'NEW NOTE'}</p><h2 className="text-xl font-bold">{editing?editing.title:'Your next idea'}</h2></div>
+            <button type="button" className="kh-small" aria-expanded={templateOpen} onClick={()=>setTemplateOpen(x=>!x)}>Templates</button>
+          </div>
+          {templateOpen&&<TemplatesPanel onPick={chooseTemplate}/>}
+          <div className="kh-form-grid">
+            <label>Title <span className="text-xs text-slate-500">{draft.title.length}/120</span><input maxLength={120} placeholder="Title" value={draft.title} onChange={e=>setDraft(p=>({...p,title:e.target.value}))}/></label>
+            <label>Category<input maxLength={120} placeholder="Category" value={draft.category} onChange={e=>setDraft(p=>({...p,category:e.target.value}))}/></label>
+            <label>Tags<input maxLength={4000} placeholder="Tags, comma-separated" value={draft.tags} onChange={e=>setDraft(p=>({...p,tags:e.target.value}))}/></label>
+            {owner&&<label>Folder<select value={draft.folderId||''} onChange={e=>setDraft(p=>({...p,folderId:e.target.value||null}))}><option value="">Unfiled</option>{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
+          </div>
+          <div className="kh-editor-split">
+            <label>Markdown content<textarea maxLength={100000} rows={10} placeholder="Markdown content" value={draft.content} onChange={e=>setDraft(p=>({...p,content:e.target.value}))}/></label>
+            <div className="kh-preview"><p className="text-xs font-medium text-slate-500">LIVE PREVIEW</p>{draft.content?<Markdown content={draft.content}/>:<p className="mt-4 text-slate-500 text-sm">Your Markdown preview appears here.</p>}</div>
+          </div>
+          {owner&&<div className="kh-link-tools">
+            <label>Find note to link<input placeholder="Search entire library" maxLength={240} value={linkQuery} onChange={e=>{setLinkQuery(e.target.value);setLinkTarget('');}}/></label>
+            <label>Linked note<select aria-label="Select note to link" value={linkTarget} onChange={e=>setLinkTarget(e.target.value)}><option value="">Link another note</option>{linkOptions.map(n=><option key={n.id} value={n.id}>{n.title} · {folderName(n.folderId)}</option>)}</select></label>
+            <button className="kh-small" disabled={!linkTarget} onClick={appendWikiLink}>Insert wiki link</button>
+          </div>}
+          {linkError&&<p role="alert" className="text-sm text-red-600">{linkError}</p>}
+          <p className="text-xs text-slate-500">{editing?'Editing a saved note; changes remain in memory until saved.':localOk?'Local draft saved in this browser for this workspace. Other accounts do not see it here.':'Local autosave unavailable; copy your text before leaving.'}</p>
+          {formError&&<p className="kh-error" role="alert">{formError}</p>}
+          <div className="flex flex-wrap gap-2"><button className="kh-primary" disabled={saving||!draft.title.trim()||!draft.content.trim()||!owner} onClick={()=>submit(false)}>{editing?'Save changes':'Publish privately'}</button>
+            <button className="kh-small" disabled={saving||!draft.title.trim()||!draft.content.trim()||!owner} onClick={()=>submit(true)}>Save draft</button>
+            <button className="kh-small" disabled={saving} onClick={discard}>{editing?'Cancel edit':'Clear draft'}</button>
+          </div>
+        </section>
+        {owner&&<section aria-label="Notes list" className="space-y-3">
+          <div className="kh-panel p-3"><label className="kh-search-label"><span>Search all notes</span><input placeholder="Search by title, tag, category or content" maxLength={240} value={queryInput} onChange={e=>{setQueryInput(e.target.value);resetFocus();}}/></label>
+            <div className="flex flex-wrap gap-2 mt-3">{(['all','pinned','favorite','draft'] as Filter[]).map(f=><button key={f} className="kh-small" aria-pressed={filter===f} onClick={()=>{setFilter(f);resetFocus();}}>{f}</button>)}</div>
+            <p className="text-xs text-slate-500 mt-2">{folder===null?'All folders':folder==='unfiled'?'Unfiled':folderName(folder)} · {notes.length} loaded{cursor?' · more available':''}</p>
+          </div>
+          {loading&&<p role="status">Loading notes…</p>}
+          {notes.filter(n=>n.id!==focused?.id).map(n=>renderCard(n))}
+          {cursor&&<button className="kh-small" disabled={loading} onClick={loadMore}>Load more notes</button>}
+          {!loading&&!notes.length&&<p className="kh-panel p-4 text-center text-slate-500">No matching notes.</p>}
+        </section>}
       </div>
-      <div id="note-editor" className="grid gap-3 rounded-xl border bg-white p-4 dark:bg-slate-900">
-        {editingId && <p className="font-semibold">Editing saved note</p>}
-        <label className="grid gap-1 text-sm font-medium">Title <span className="text-xs text-slate-500">{draft.title.length}/120</span><input className="rounded border p-2 font-normal" maxLength={120} placeholder="Title" value={draft.title} onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))} /></label>
-        <label className="grid gap-1 text-sm font-medium">Tags<input className="rounded border p-2 font-normal" placeholder="Tags, comma-separated" value={draft.tags} onChange={(e) => setDraft((p) => ({ ...p, tags: e.target.value }))} /></label>
-        <label className="grid gap-1 text-sm font-medium">Category<input className="rounded border p-2 font-normal" placeholder="Category" value={draft.category} onChange={(e) => setDraft((p) => ({ ...p, category: e.target.value }))} /></label>
-        <label className="grid gap-1 text-sm font-medium">Markdown content<textarea className="min-h-28 rounded border p-2 font-normal" placeholder="Markdown content" value={draft.content} onChange={(e) => setDraft((p) => ({ ...p, content: e.target.value }))} /></label>
-        <div className="flex flex-wrap gap-2"><select aria-label="Select note to link" className="rounded border p-2" value={linkTarget} onChange={(e)=>setLinkTarget(e.target.value)}><option value="">Link another note</option>{notes.filter(n=>n.id!==editingId&&!/[\[\]\r\n]/.test(n.title)).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select><button type="button" className="rounded border px-2" disabled={!linkTarget} onClick={appendWikiLink}>Insert wiki link</button></div>
-        {draft.content && <div className="rounded border bg-slate-50 p-3 dark:bg-slate-950"><ReactMarkdown>{draft.content}</ReactMarkdown></div>}
-        {formError && <p className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{formError}</p>}
-        <div className="flex flex-wrap gap-2"><button className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={isPublishDisabled} type="button" onClick={() => submit(false)}>{editingId ? "Save changes" : "Publish"}</button><button className="rounded border px-4 py-2 disabled:opacity-50" disabled={isPublishDisabled} type="button" onClick={() => submit(true)}>Save draft</button><button className="rounded border px-4 py-2" type="button" onClick={() => { setDraft(editingId ? readDraft() : emptyDraft); setEditingId(null); }}>{editingId ? "Cancel edit" : "Clear draft"}</button></div>
-      </div>
-      {status === 'loading' && <p>Loading notes…</p>}
-      {error && <p className="text-red-600">{error}</p>}
-      <ul className="space-y-3">
-        {filtered.map((note) => (
-          <motion.li id={"note-"+note.id} key={note.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border bg-white p-4 dark:bg-slate-900">
-            <div className="mb-2 flex items-start justify-between gap-4">
-              <div><h2 className="font-semibold">{note.pinned ? '📌 ' : ''}{note.title}</h2><p className="text-xs text-slate-500">{note.category} · {note.tags.join(', ') || 'no tags'}</p></div>
-              <div className="flex flex-wrap gap-2 text-sm">
-                <button disabled={saving} onClick={() => beginEdit(note)}>Edit</button>
-                <button onClick={() => downloadMarkdown(note)}>Export .md</button>
-                <button disabled={busyNoteId === note.id} onClick={() => patchNote(note.id, { pinned: !note.pinned })}>Pin</button>
-                <button disabled={busyNoteId === note.id} onClick={() => patchNote(note.id, { favorite: !note.favorite })}>{note.favorite ? '★' : '☆'}</button>
-                <button disabled={busyNoteId === note.id} onClick={() => deleteNote(note.id)}>Delete</button>
-              </div>
-            </div>
-            {note.draft && <span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Draft</span>}
-            <div className="prose prose-slate max-w-none dark:prose-invert"><ReactMarkdown>{note.content}</ReactMarkdown></div>{wikiCard(note)}
-          </motion.li>
-        ))}
-      </ul>
-      {nextCursor && <button className="rounded border px-4 py-2" onClick={loadMore} disabled={status === "loading"}>Load more notes</button>}
-      {!filtered.length && <p className="rounded border p-4 text-center text-slate-500">{user ? 'No notes yet.' : 'Log in to load and sync your notes.'}</p>}
-    </section>
-  );
+    </div>}
+  </section>;
 };

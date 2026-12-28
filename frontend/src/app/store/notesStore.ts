@@ -9,6 +9,8 @@ export type Note = {
   pinned: boolean;
   draft: boolean;
   favorite: boolean;
+  folderId?: string | null;
+  deletedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };

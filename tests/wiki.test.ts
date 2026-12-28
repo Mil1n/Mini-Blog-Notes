@@ -10,3 +10,9 @@ describe('wiki',()=>{
   expect(r.links[0].targets.map(n=>n.id)).toEqual(['b','c']);expect(r.links[1].targets).toEqual([]);expect(r.backlinks.map(n=>n.id)).toEqual(['b']);
  });
 });
+
+ it('stable links keep working after a rename, including a label with a pipe',()=>{
+ const a=note('a','Source','[[ b |Old title|alias]]'),b=note('b','New title','');
+ expect(wikiRelations(a,[a,b]).links[0].targets.map(n=>n.id)).toEqual(['b']);
+ expect(wikiRelations(b,[a,b]).backlinks.map(n=>n.id)).toEqual(['a']);
+});

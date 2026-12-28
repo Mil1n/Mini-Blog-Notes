@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, type AuthenticatedRequest } from '../auth/middleware.js';
-import { createNote, deleteNote, listNotes, updateNote } from './service.js';
+import { createNote, deleteNote, getNote, listNotes, updateNote } from './service.js';
 import { notePatchSchema, noteSchema } from './schema.js';
 
 const router = Router();
@@ -10,7 +10,7 @@ router.use(requireAuth);
 router.get('/', async (req, res, next) => {
   try {
     const authReq = req as unknown as AuthenticatedRequest;
-    const { q, category, favorite, draft, pinned, limit, cursor } = req.query;
+    const { q, category, favorite, draft, pinned, limit, cursor, folderId } = req.query;
     const result = await listNotes({
       authorId: authReq.user.id,
       query: typeof q === 'string' ? q : '',
@@ -20,11 +20,20 @@ router.get('/', async (req, res, next) => {
       pinned: pinned === 'true',
       limit: typeof limit === 'string' ? Number(limit) : undefined,
       cursor: typeof cursor === 'string' ? cursor : undefined,
+      folderId: typeof folderId === 'string' ? folderId : undefined,
     });
     return res.json(result);
   } catch (error) {
     return next(error);
   }
+});
+
+router.get('/:id', async (req,res,next)=>{
+  try {
+    const authReq=req as unknown as AuthenticatedRequest;
+    const note=await getNote(authReq.user.id,req.params.id);
+    return note?res.json(note):res.status(404).json({message:'Note not found'});
+  } catch(error){return next(error);}
 });
 
 router.post('/', async (req, res, next) => {

@@ -1,0 +1,31 @@
+name: Knowledge Hub checks
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run prisma:generate --workspace backend
+        env:
+          DATABASE_URL: file:/tmp/knowledge-ci.db
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: python3 tests/migrate-preserve.py
+      - run: python3 -m pip install playwright
+      - run: python3 -m playwright install --with-deps chromium
+      - run: python3 tests/knowledge-smoke.py

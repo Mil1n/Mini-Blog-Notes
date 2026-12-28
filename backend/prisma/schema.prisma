@@ -13,6 +13,7 @@ model User {
   username  String   @unique
   password  String
   notes     Note[]
+  folders   Folder[]
   createdAt DateTime @default(now())
 }
 
@@ -27,6 +28,42 @@ model Note {
   draft     Boolean  @default(false)
   authorId  String
   author    User     @relation(fields: [authorId], references: [id])
+  folderId  String?
+  folder    Folder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  deletedAt DateTime?
+  versions  NoteVersion[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@index([authorId, deletedAt, pinned, updatedAt])
+  @@index([folderId])
+}
+
+model Folder {
+  id        String   @id @default(cuid())
+  name      String
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  parentId  String?
+  parent    Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Folder[] @relation("FolderTree")
+  notes     Note[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([authorId, parentId])
+}
+
+model NoteVersion {
+  id        String   @id @default(cuid())
+  noteId    String
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  title     String
+  content   String
+  tags      String
+  category  String
+  pinned    Boolean
+  favorite  Boolean
+  draft     Boolean
+  folderId  String?
+  createdAt DateTime @default(now())
+  @@index([noteId, createdAt])
 }

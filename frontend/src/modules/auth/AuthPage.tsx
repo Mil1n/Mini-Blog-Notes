@@ -7,9 +7,9 @@ export const AuthPage = () => {
   const navigate = useNavigate();
   const setUser = useAuthStore((state) => state.setUser);
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('demo@example.com');
-  const [username, setUsername] = useState('demo');
-  const [password, setPassword] = useState('password');
+  const [email, setEmail] = useState(import.meta.env.DEV?'demo@example.com':'');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState(import.meta.env.DEV?'password':'');
   const [message, setMessage] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
 
@@ -36,7 +36,7 @@ export const AuthPage = () => {
       <h1 className="text-2xl font-bold">Auth</h1>
       <div className="flex gap-2">
         <button className="rounded border px-3 py-1" type="button" onClick={() => setMode('login')}>Login</button>
-        <button className="rounded border px-3 py-1" type="button" onClick={() => setMode('register')}>Register</button>
+        <button className="rounded border px-3 py-1" type="button" onClick={() => {setMode('register');setEmail('');setPassword('');setUsername('');}}>Register</button>
       </div>
       <form className="grid gap-3" onSubmit={submit}>
         <label className="grid gap-1 text-sm font-medium">Email<input className="rounded border p-2 font-normal" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" /></label>
