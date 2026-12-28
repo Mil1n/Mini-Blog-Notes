@@ -1,3 +1,4 @@
+import { wikiRelations, wikiTitles } from '../../shared/utils/wiki';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
@@ -31,6 +32,8 @@ export const NotesPage = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [wikiOpen, setWikiOpen] = useState(false);
+  const [linkTarget,setLinkTarget] = useState('');
   const [busyNoteId, setBusyNoteId] = useState<string | null>(null);
 
   // Editing existing notes is intentionally in-memory, so a reload cannot turn
@@ -169,6 +172,25 @@ export const NotesPage = () => {
     } catch (e) { setStatus('error', e instanceof Error ? e.message : 'Failed to load notes'); }
   };
 
+  const openWikiNote = (id: string) => {
+    setQuery('');
+    setShowOnly('all');
+    requestAnimationFrame(() => document.getElementById('note-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
+  const appendWikiLink = () => {
+    const target = notes.find(n => n.id === linkTarget);
+    if (!target || /[\[\]\r\n]/.test(target.title)) return;
+    setDraft(old => ({ ...old, content: old.content + (old.content ? '\n' : '') + '[[' + target.title + ']]' }));
+  };
+  const wikiCard = (note: Note) => {
+    const relation = wikiRelations(note, notes);
+    if (!relation.links.length && !relation.backlinks.length) return null;
+    return <details className="mt-3 rounded border p-2 text-sm"><summary className="cursor-pointer">Wiki links · {relation.links.length} outgoing · {relation.backlinks.length} backlinks</summary>
+      {relation.links.map(({label,targets}) => <div key={label} className="mt-2">↗ {label}: {targets.length ? targets.map(target => <button className="ml-2 underline" key={target.id} onClick={() => openWikiNote(target.id)}>{target.title} ({target.category})</button>) : <span className="text-slate-500">Not in loaded notes</span>}</div>)}
+      {relation.backlinks.map(target => <div key={target.id} className="mt-2">↙ <button className="underline" onClick={() => openWikiNote(target.id)}>{target.title}</button></div>)}
+    </details>;
+  };
+
   const isPublishDisabled = saving || !draft.title.trim() || !draft.content.trim();
 
   return (
@@ -180,6 +202,10 @@ export const NotesPage = () => {
         </div>
         {!user && <Link className="rounded border px-3 py-2" to="/auth">Log in to sync notes</Link>}
       </div>
+      <div className="rounded border p-3"><button className="font-semibold" aria-expanded={wikiOpen} onClick={() => setWikiOpen(!wikiOpen)}>Personal wiki · {notes.length} loaded notes</button>
+        {wikiOpen && <div className="mt-2 space-y-2"><p className="text-sm text-slate-500">Use [[Note title]] in Markdown to link notes. Backlinks are calculated from loaded notes, never sent to other users. Load more to include older notes.</p>
+        <div className="flex flex-wrap gap-2">{notes.map(n => <button key={n.id} className="rounded border px-2 py-1 text-sm" onClick={() => openWikiNote(n.id)}>{n.title} · {wikiTitles(n.content).length} ↗</button>)}</div></div>}
+      </div>
       <input className="w-full rounded border p-2" placeholder="Search by title, tag, category or content" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="flex flex-wrap gap-2">
         {(['all', 'pinned', 'favorite', 'draft'] as const).map((tab) => <button key={tab} className={`rounded-full border px-3 py-1 ${showOnly === tab ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : ''}`} type="button" onClick={() => setShowOnly(tab)}>{tab}</button>)}
@@ -190,6 +216,7 @@ export const NotesPage = () => {
         <label className="grid gap-1 text-sm font-medium">Tags<input className="rounded border p-2 font-normal" placeholder="Tags, comma-separated" value={draft.tags} onChange={(e) => setDraft((p) => ({ ...p, tags: e.target.value }))} /></label>
         <label className="grid gap-1 text-sm font-medium">Category<input className="rounded border p-2 font-normal" placeholder="Category" value={draft.category} onChange={(e) => setDraft((p) => ({ ...p, category: e.target.value }))} /></label>
         <label className="grid gap-1 text-sm font-medium">Markdown content<textarea className="min-h-28 rounded border p-2 font-normal" placeholder="Markdown content" value={draft.content} onChange={(e) => setDraft((p) => ({ ...p, content: e.target.value }))} /></label>
+        <div className="flex flex-wrap gap-2"><select aria-label="Select note to link" className="rounded border p-2" value={linkTarget} onChange={(e)=>setLinkTarget(e.target.value)}><option value="">Link another note</option>{notes.filter(n=>n.id!==editingId&&!/[\[\]\r\n]/.test(n.title)).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select><button type="button" className="rounded border px-2" disabled={!linkTarget} onClick={appendWikiLink}>Insert wiki link</button></div>
         {draft.content && <div className="rounded border bg-slate-50 p-3 dark:bg-slate-950"><ReactMarkdown>{draft.content}</ReactMarkdown></div>}
         {formError && <p className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{formError}</p>}
         <div className="flex flex-wrap gap-2"><button className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={isPublishDisabled} type="button" onClick={() => submit(false)}>{editingId ? "Save changes" : "Publish"}</button><button className="rounded border px-4 py-2 disabled:opacity-50" disabled={isPublishDisabled} type="button" onClick={() => submit(true)}>Save draft</button><button className="rounded border px-4 py-2" type="button" onClick={() => { setDraft(editingId ? readDraft() : emptyDraft); setEditingId(null); }}>{editingId ? "Cancel edit" : "Clear draft"}</button></div>
@@ -198,7 +225,7 @@ export const NotesPage = () => {
       {error && <p className="text-red-600">{error}</p>}
       <ul className="space-y-3">
         {filtered.map((note) => (
-          <motion.li key={note.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border bg-white p-4 dark:bg-slate-900">
+          <motion.li id={"note-"+note.id} key={note.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-xl border bg-white p-4 dark:bg-slate-900">
             <div className="mb-2 flex items-start justify-between gap-4">
               <div><h2 className="font-semibold">{note.pinned ? '📌 ' : ''}{note.title}</h2><p className="text-xs text-slate-500">{note.category} · {note.tags.join(', ') || 'no tags'}</p></div>
               <div className="flex flex-wrap gap-2 text-sm">
@@ -210,7 +237,7 @@ export const NotesPage = () => {
               </div>
             </div>
             {note.draft && <span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Draft</span>}
-            <div className="prose prose-slate max-w-none dark:prose-invert"><ReactMarkdown>{note.content}</ReactMarkdown></div>
+            <div className="prose prose-slate max-w-none dark:prose-invert"><ReactMarkdown>{note.content}</ReactMarkdown></div>{wikiCard(note)}
           </motion.li>
         ))}
       </ul>
