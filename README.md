@@ -8,6 +8,24 @@ Mini Blog / Notes вырос в личное рабочее пространст
 
 > **Где открыть:** карточка Knowledge Hub доступна в [MIL1N OS](https://mil1n.github.io/desktop/), но заметки аккаунта требуют собственного работающего Express API. Для полноценной работы сначала запустите оба компонента, как описано ниже.
 
+## Интерфейс
+
+![Интерактивный граф знаний на синтетических связанных заметках](docs/screenshots/graph.webp)
+
+<details>
+<summary>Рабочее пространство с папками, Markdown и списком заметок</summary>
+
+![Knowledge Hub — библиотека и редактор](docs/screenshots/workspace.webp)
+
+</details>
+
+<details>
+<summary>Мобильная библиотека</summary>
+<p align="center"><img src="docs/screenshots/mobile.webp" width="360" alt="Knowledge Hub на мобильном экране"></p>
+</details>
+
+*Настоящие снимки Express/Vite в чистом браузере с временной SQLite и вымышленными заметками.*
+
 ## Возможности
 
 | Раздел | Что умеет |
